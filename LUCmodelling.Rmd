@@ -29,7 +29,26 @@ print(training)
 Using mapview's viewRGB function we can visualize the Sentinel data as true color composite in the geographical context and overlay it with the polygons. Click on the polygons to see which land cover class is assigned to a respective polygon.
 
 ```{r visMV, warning=FALSE, message=FALSE}
-viewRGB(sentinel, r=3, g=2, b=1, map.types="Esri.WorldImagery")+mapView(training)
+plotRGB(
+  sentinel,
+  r = 3,
+  g = 2,
+  b = 1,
+  scale = 5289
+)
+
+plot(
+  st_geometry(training),
+  add = TRUE,
+  border = "red",
+  lwd = 2
+)
+
+text(
+  st_coordinates(st_centroid(training)),
+  labels = training$Class,
+  cex = 0.7
+)
 ```
 
 ### Extract raster information
@@ -48,9 +67,15 @@ In order to keep data for a later (nearly) independent validation as well as to 
 
 ```{r split}
 set.seed(100)
-trainids <- createDataPartition(extr$Class, list=FALSE, p=0.3)
-trainDat <- extr[trainids,]
-testDat <- extr[-testids,]
+
+trainids <- createDataPartition(
+  extr$Class,
+  list = FALSE,
+  p = 0.3
+)
+
+trainDat <- extr[trainids, ]
+testDat <- extr[-trainids, ]
 ```
 
 ## Visualize relationships
@@ -93,10 +118,18 @@ We then train a random forest model to learn how the classes can be distinguishe
 
 ```{r train}
 set.seed(100)
+
 model <- train(
-    trainDat[,predictors], trainDat[,response], method="rf",
-    trControl=trainControl(method="cv"), importance=TRUE
+  trainDat[, predictors],
+  trainDat[, response],
+  method = "rf",
+  trControl = trainControl(
+    method = "cv",
+    number = 10
+  ),
+  importance = TRUE
 )
+
 print(model)
 ```
 
@@ -122,10 +155,81 @@ plot(varImp(model))
 Finally we want to use the model for making spatial predictions, hence for classifying the entire Sentinal scene. Therefore the model is applied on the model is applied on the full raster stack using the predict function from the raster package.
 
 ```{r predictVIS}
-spplot(prediction, col.regions=c(
-    "brown", "darkgreen", "black", "yellow",
-    "green", "white", "red", "blue"
-))
+sentinel_predictors <- subset(
+  sentinel,
+  predictors
+)
+
+prediction <- predict(
+  sentinel_predictors,
+  model,
+  type = "raw"
+)
+
+print(prediction)
+prediction_factor <- ratify(prediction)
+
+levels(prediction_factor) <- data.frame(
+  ID = 1:8,
+  Class = c(
+    "Bare",
+    "Bush",
+    "Forestry",
+    "Gorse",
+    "Grassland",
+    "Sand",
+    "Urban",
+    "Water"
+  )
+)
+
+prediction_num <- raster(prediction)
+
+values(prediction_num) <- as.numeric(
+  as.character(values(prediction))
+)
+
+plot(
+  prediction_num,
+  col = c(
+    "brown",
+    "darkgreen",
+    "black",
+    "yellow",
+    "green",
+    "white",
+    "red",
+    "blue"
+  ),
+  legend = FALSE,
+  main = "Random Forest Land Cover Classification"
+)
+
+legend(
+  "right",
+  legend = c(
+    "Bare",
+    "Bush",
+    "Forestry",
+    "Gorse",
+    "Grassland",
+    "Sand",
+    "Urban",
+    "Water"
+  ),
+  fill = c(
+    "brown",
+    "darkgreen",
+    "black",
+    "yellow",
+    "green",
+    "white",
+    "red",
+    "blue"
+  ),
+  title = "Land Cover",
+  cex = 0.8
+)
 ```
 
 ## Model validation
@@ -135,6 +239,10 @@ After classification we still want to get an impression about the performance of
 ```{r valid}
 pred_valid <- predict(model, testDat)
 table(testDat$Class, pred_valid)
+confusionMatrix(
+  pred_valid,
+  factor(testDat$Class)
+)
 ```
 
 ## Final note
